@@ -1,36 +1,64 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# FunQuiz
 
-## Getting Started
+基于 Next.js 16（App Router）+ TypeScript + SQLite（单文件）的轻量问答网站，适用于小规模部署场景。
 
-First, run the development server:
+## 技术栈
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+- TypeScript 语言
+- Next.js 16 + React 19 框架
+- Node 22 内置 `node:sqlite`，SQLite 单文件数据库
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## 快速开始
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+1. 安装依赖
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+   ```bash
+   pnpm install
+   ```
 
-## Learn More
+2. 准备 YAML 配置
 
-To learn more about Next.js, take a look at the following resources:
+   默认配置文件为 `config/app.yaml`，按需修改其中参数。
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+3. 准备题库 CSV
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+   可以参考 `data/questions.csv.example` 和[CSV 格式说明](#csv-格式说明)来编写题库 CSV 文件。需保存为 `data/questions.csv`。
 
-## Deploy on Vercel
+4. 导入题库
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+   以下命令用于读取题库 CSV 文件并写入 SQLite 数据库，需在每次更新题库后执行：
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+   ```bash
+   pnpm import:questions -- --file ./data/questions.csv
+   ```
+
+5. 启动开发环境
+
+   ```bash
+   pnpm dev
+   ```
+
+   访问 `http://localhost:3000`。
+
+### CSV 格式说明
+
+CSV 无表头，字段顺序：
+
+1. 题干文本
+2. 附件图片 URL（可选）
+3. 答后附言（可选）
+4. 正确选项文本
+5. 错误选项文本 1
+6. 错误选项文本 2
+7. 错误选项文本 3
+8. 错误选项文本 4（可选）
+9. 错误选项文本 5（可选）
+
+说明：
+
+- 每题至少需要 1 个正确选项 + 3 个错误选项。
+- 若错误选项超过 3 个，测验时会随机抽取 3 个。
+
+## 开发文档
+
+- [设计文档](DESIGN.md)：包含功能设计、接口定义和数据存储设计等内容。

@@ -1,0 +1,22 @@
+db_file: ./data/funquiz.sqlite
+question_file: ./data/questions.csv
+question_count: 3
+result_effective_minutes: 3  # 结果页面允许展示结果的有效期（分钟），超时访问结果页面会提示结果已过期
+
+stats:
+  question_effective_count: 10  # 指定题目的回答记录数超过该值才计算它的正确率
+  recent_minutes: 1440  # 统计近期数据时考虑的时间范围（分钟）
+
+custom:
+  icon_url: /icon.png  # 相对于 public 目录的图标文件路径
+  title: "趣味问答 | 天码智能社 2026 百团大战"  # 网页标题、开始页面的主标题
+  ascii_brand: "SKYCODE"  # 以纯 ASCII 字符组成的装饰文字
+  copyright: "© 天码智能社"  # 页面底部版权信息
+  quiz_success_message: "您可以凭此页面在工作人员处兑换奖品！"  # 所有题目回答正确时的结算消息
+  quiz_failure_message: "继续努力！您可以重新开始测验。"  # 有题目回答错误时的结算消息
+
+rate_limit:
+  ip_start_concurrency: 20
+  ip_start_cooldown: 60
+  user_start_concurrency: 5
+  user_start_cooldown: 60
