@@ -1,15 +1,15 @@
 import { z } from "zod";
 
-import { apiError, apiSuccess } from "@/lib/http";
-import { QuizHttpError, submitQuizAnswer } from "@/lib/quiz-service";
-import { getUidFromCookie } from "@/lib/request";
+import { apiError, apiSuccess } from "../../../../lib/http";
+import { QuizHttpError, submitQuizAnswer } from "../../../../lib/quiz-service";
+import { getUidFromCookie } from "../../../../lib/request";
 
 export const runtime = "nodejs";
 
 const submitSchema = z.object({
   rid: z.uuid(),
   qid: z.number().int().positive(),
-  answer: z.number().int().min(0),
+  answer: z.number().int().min(-1),
 });
 
 export async function POST(request: Request) {

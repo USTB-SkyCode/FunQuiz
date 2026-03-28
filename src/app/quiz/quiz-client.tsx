@@ -4,9 +4,11 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   CheckCircle2,
   CircleAlert,
-  CircleDotDashed,
   CircleX,
   CornerDownRight,
+  Flame,
+  Forward,
+  ListChecks,
   MousePointerClick,
 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -19,12 +21,18 @@ type QuizData = {
   rid: string;
   questions: QuizQuestion[];
   totalQuestions: number;
+  requiredStreak: number;
 };
 
 type GetQuizData = {
   rid: string;
   questions: Array<QuizQuestion & { answer: number | null }>;
   questionIndex: number;
+  remainingSkips: number;
+  currentStreak: number;
+  requiredStreak: number;
+  remainingQuestions: number;
+  successAchieved: boolean;
 };
 
 const quizGetInflight = new Map<string, Promise<GetQuizData>>();
@@ -61,13 +69,19 @@ const getQuizOnce = (rid: string) => {
 
 type SubmitResult = {
   correct: boolean;
-  correctOptionIndex: number;
+  skipped: boolean;
+  correctOptionIndex: number | null;
   appendix: string;
   stats: {
     totalAttempts: number;
     correctRatePercent: number;
     beatPercent: number;
   } | null;
+  remainingSkips: number;
+  currentStreak: number;
+  requiredStreak: number;
+  remainingQuestions: number;
+  successAchieved: boolean;
 };
 
 export default function QuizClient({ asciiBrand }: { asciiBrand: string }) {
@@ -81,6 +95,9 @@ export default function QuizClient({ asciiBrand }: { asciiBrand: string }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<SubmitResult | null>(null);
   const [answeredQids, setAnsweredQids] = useState<Set<number>>(new Set());
+  const [remainingSkips, setRemainingSkips] = useState(0);
+  const [currentStreak, setCurrentStreak] = useState(0);
+  const [remainingQuestions, setRemainingQuestions] = useState(0);
   const [flashState, setFlashState] = useState({
     feedback: false,
     appendix: false,
@@ -121,6 +138,7 @@ export default function QuizClient({ asciiBrand }: { asciiBrand: string }) {
         setQuiz({
           rid: data.rid,
           totalQuestions: data.questions.length,
+          requiredStreak: data.requiredStreak,
           questions: data.questions.map((item) => ({
             qid: item.qid,
             text: item.text,
@@ -128,6 +146,9 @@ export default function QuizClient({ asciiBrand }: { asciiBrand: string }) {
             options: item.options,
           })),
         });
+        setRemainingSkips(data.remainingSkips);
+        setCurrentStreak(data.currentStreak);
+        setRemainingQuestions(data.remainingQuestions);
       } catch (error) {
         if (cancelled) {
           return;
@@ -182,9 +203,15 @@ export default function QuizClient({ asciiBrand }: { asciiBrand: string }) {
     return quiz.questions[currentIndex] ?? null;
   }, [quiz, currentIndex]);
 
-  const progressText = quiz
-    ? `${currentIndex + 1} / ${quiz.totalQuestions}`
-    : "0 / 0";
+  const streakProgress = quiz
+    ? Math.min(currentStreak / Math.max(quiz.requiredStreak, 1), 1)
+    : 0;
+  const remainingProgress = quiz
+    ? Math.min(
+        (quiz.totalQuestions - remainingQuestions) / Math.max(quiz.totalQuestions, 1),
+        1,
+      )
+    : 0;
 
   const handleSubmit = async () => {
     if (!quiz || !question || selectedIndex === null) {
@@ -205,6 +232,9 @@ export default function QuizClient({ asciiBrand }: { asciiBrand: string }) {
       invalidateQuizGetCache(quiz.rid);
 
       setFeedback(result);
+      setRemainingSkips(result.remainingSkips);
+      setCurrentStreak(result.currentStreak);
+      setRemainingQuestions(result.remainingQuestions);
       setAnsweredQids((prev) => new Set(prev).add(question.qid));
     } catch (error) {
       const message =
@@ -215,8 +245,46 @@ export default function QuizClient({ asciiBrand }: { asciiBrand: string }) {
     }
   };
 
+  const handleSkip = async () => {
+    if (!quiz || !question || isSubmitting || feedback || remainingSkips <= 0) {
+      return;
+    }
+
+    setIsSubmitting(true);
+    setSelectedIndex(null);
+    try {
+      const result = await postJson<
+        SubmitResult,
+        { rid: string; qid: number; answer: number }
+      >("/api/quiz/submit", {
+        rid: quiz.rid,
+        qid: question.qid,
+        answer: -1,
+      });
+
+      invalidateQuizGetCache(quiz.rid);
+
+      setFeedback(result);
+      setRemainingSkips(result.remainingSkips);
+      setCurrentStreak(result.currentStreak);
+      setRemainingQuestions(result.remainingQuestions);
+      setAnsweredQids((prev) => new Set(prev).add(question.qid));
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "跳过失败，请稍后重试。";
+      setLoadError(message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const handleNext = () => {
     if (!quiz) {
+      return;
+    }
+
+    if (feedback?.successAchieved) {
+      router.push(`/complete?id=${quiz.rid}`);
       return;
     }
 
@@ -258,23 +326,44 @@ export default function QuizClient({ asciiBrand }: { asciiBrand: string }) {
         transition={{ duration: 0.45 }}
         className="glass mb-6 rounded-2xl px-5 py-4 md:px-7"
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="title-font text-xs tracking-[0.28em] text-cyan-300">{asciiBrand}</p>
-            <h1 className="title-font mt-1 text-2xl">实时问答挑战</h1>
+        <div>
+          <p className="title-font text-xs tracking-[0.28em] text-cyan-300">{asciiBrand}</p>
+          <h1 className="title-font mt-1 text-2xl">实时问答挑战</h1>
+        </div>
+
+        <p className="text-muted mt-3 text-xs md:text-sm">
+          问答一共 {quiz.totalQuestions} 道单选题，连续答对 {quiz.requiredStreak} 道即为成功。
+        </p>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div className="relative overflow-hidden rounded-full border border-cyan-200/25 bg-cyan-300/10 px-3 py-1">
+            <div
+              className="progress-fill-emerald pointer-events-none absolute inset-y-0 left-0 rounded-l-full transition-[width] duration-500 ease-out"
+              style={{ width: `${streakProgress * 100}%` }}
+            />
+            <div className="relative z-10 inline-flex items-center gap-2 text-xs text-cyan-100 md:text-sm">
+              <Flame size={14} />
+              <span>连对</span>
+              <span className="title-font text-sm tracking-[0.12em] text-cyan-50 md:text-base">
+                {currentStreak} / {quiz.requiredStreak}
+              </span>
+            </div>
           </div>
-          <div className="flex items-center gap-2 rounded-full border border-cyan-200/25 bg-cyan-300/10 px-4 py-1.5 text-sm text-cyan-100">
-            <CircleDotDashed size={15} />
-            进度 {progressText}
+          <div className="relative overflow-hidden rounded-full border border-cyan-200/25 bg-cyan-300/10 px-3 py-1">
+            <div
+              className="progress-fill-cyan pointer-events-none absolute inset-y-0 left-0 rounded-l-full transition-[width] duration-500 ease-out"
+              style={{ width: `${remainingProgress * 100}%` }}
+            />
+            <div className="relative z-10 inline-flex items-center gap-2 text-xs text-cyan-100 md:text-sm">
+              <ListChecks size={14} />
+              <span>剩余题目</span>
+              <span className="title-font text-sm tracking-[0.12em] text-cyan-50 md:text-base">
+                {remainingQuestions}
+              </span>
+            </div>
           </div>
         </div>
 
-        <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-white/10">
-          <div
-            className="h-full rounded-full bg-linear-to-r from-cyan-300 via-teal-200 to-emerald-300 transition-all"
-            style={{ width: `${((currentIndex + 1) / quiz.totalQuestions) * 100}%` }}
-          />
-        </div>
       </motion.header>
 
       <AnimatePresence mode="wait">
@@ -308,7 +397,7 @@ export default function QuizClient({ asciiBrand }: { asciiBrand: string }) {
               const isCorrectOption =
                 feedback !== null && feedback.correctOptionIndex === option.index;
               const isWrongSelectedOption =
-                feedback !== null && isSelected && feedback.correctOptionIndex !== option.index;
+                feedback !== null && !feedback.skipped && isSelected && feedback.correctOptionIndex !== option.index;
               const isSubmittedOption = isCorrectOption || isWrongSelectedOption;
               const shouldShowPanel = isSelected || isCorrectOption;
 
@@ -331,7 +420,7 @@ export default function QuizClient({ asciiBrand }: { asciiBrand: string }) {
                   }`}
                 >
                   <span
-                    className={`relative z-10 block pr-26 text-sm leading-relaxed transition md:text-base ${
+                    className={`relative z-10 block pr-24 text-sm leading-relaxed transition md:text-base ${
                       isSelected || isCorrectOption
                         ? "font-medium text-cyan-50"
                         : "text-slate-100"
@@ -358,7 +447,7 @@ export default function QuizClient({ asciiBrand }: { asciiBrand: string }) {
                         void handleSubmit();
                       }}
                       role={feedback ? undefined : "button"}
-                      className={`${isSubmittedOption ? "" : "double-flash"} absolute inset-y-0 right-0 z-20 flex w-26 items-center justify-center gap-1.5 border-l text-sm font-semibold md:w-34 md:text-base ${
+                      className={`${isSubmittedOption ? "" : "double-flash"} absolute inset-y-0 right-0 z-20 flex w-22 items-center justify-center gap-1.5 border-l text-sm font-semibold md:w-28 md:text-base ${
                         isSubmittedOption
                           ? isCorrectOption
                             ? "border-emerald-100/35 bg-emerald-300/33 text-emerald-50"
@@ -383,11 +472,37 @@ export default function QuizClient({ asciiBrand }: { asciiBrand: string }) {
             })}
           </div>
 
+          {!feedback && remainingSkips > 0 ? (
+            <div className="mt-4 flex justify-end">
+              <button
+                type="button"
+                onClick={handleSkip}
+                disabled={isSubmitting}
+                className="title-font inline-flex items-center gap-1.5 rounded-full border border-cyan-200/30 px-4 py-2 text-xs tracking-[0.12em] text-cyan-100 transition hover:bg-cyan-300/15 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <Forward size={14} />
+                跳过（剩余 {remainingSkips}）
+              </button>
+            </div>
+          ) : null}
+
           {loadError ? (
             <p className="mt-4 inline-flex items-center gap-2 text-sm text-rose-200">
               <CircleAlert size={14} />
               {loadError}
             </p>
+          ) : null}
+
+          {feedback?.skipped ? (
+            <div
+              className={`${flashState.feedback ? "double-flash" : ""} mt-6 rounded-2xl border border-amber-200/25 bg-amber-300/10 px-4 py-4`}
+            >
+              <p className="title-font inline-flex items-center gap-2 text-sm text-amber-100 md:text-base">
+                <Forward size={16} />
+                已跳过本题
+              </p>
+              <p className="mt-2 text-sm text-amber-100/90 md:text-base">正确答案已标注在上方选项中</p>
+            </div>
           ) : null}
 
           {feedback?.correct ? (
@@ -422,7 +537,9 @@ export default function QuizClient({ asciiBrand }: { asciiBrand: string }) {
                 className={`${flashState.next ? "double-flash" : ""} title-font inline-flex items-center gap-2 rounded-full border border-cyan-200/30 px-6 py-2.5 text-xs tracking-[0.18em] text-cyan-100 transition hover:bg-cyan-300/15`}
               >
                 <CornerDownRight size={14} />
-                {currentIndex >= quiz.totalQuestions - 1 ? "完成" : "下一题"}
+                {feedback.successAchieved || currentIndex >= quiz.totalQuestions - 1
+                  ? "完成"
+                  : "下一题"}
               </button>
             </div>
           ) : null}

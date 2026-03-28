@@ -85,6 +85,18 @@ h3,
   animation: double-flash 100ms steps(1, end) 1;
 }
 
+.progress-fill-cyan {
+  background: linear-gradient(90deg, #16789a 0%, #2a9bb8 45%, #16789a 100%);
+  background-size: 220% 100%;
+  animation: progress-fill-flow 2.6s ease-in-out infinite;
+}
+
+.progress-fill-emerald {
+  background: linear-gradient(90deg, #1b7e62 0%, #2aa082 45%, #1b7e62 100%);
+  background-size: 220% 100%;
+  animation: progress-fill-flow 2.6s ease-in-out infinite;
+}
+
 .text-muted {
   color: var(--text-1);
 }
@@ -120,5 +132,17 @@ h3,
   }
   100% {
     opacity: 1;
+  }
+}
+
+@keyframes progress-fill-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
   }
 }

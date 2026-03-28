@@ -28,6 +28,14 @@ type RecordRow = {
   score: number | null;
 };
 
+type QuizSummary = {
+  score: number;
+  currentStreak: number;
+  maxStreak: number;
+  skipsUsed: number;
+  success: boolean;
+};
+
 export class QuizHttpError extends Error {
   status: 400 | 401 | 409 | 429 | 500;
 
@@ -49,28 +57,75 @@ const shuffle = <T>(items: T[]) => {
 };
 
 const clampQuestionCount = (availableCount: number) => {
-  return Math.min(appConfig.questionCount, availableCount);
+  return Math.min(appConfig.totalQuestions, availableCount);
+};
+
+const summarizeRecordDetails = (details: RecordDetails): QuizSummary => {
+  let score = 0;
+  let skipsUsed = 0;
+  let streak = 0;
+  let maxStreak = 0;
+
+  for (const question of details.questions) {
+    if (question.answer === null) {
+      continue;
+    }
+
+    if (question.answer === -1) {
+      skipsUsed += 1;
+      continue;
+    }
+
+    if (question.answer < 0 || question.answer >= question.options.length) {
+      streak = 0;
+      continue;
+    }
+
+    const isCorrect = question.options[question.answer] === 0;
+    if (isCorrect) {
+      score += 1;
+      streak += 1;
+      if (streak > maxStreak) {
+        maxStreak = streak;
+      }
+    } else {
+      streak = 0;
+    }
+  }
+
+  return {
+    score,
+    currentStreak: streak,
+    maxStreak,
+    skipsUsed,
+    success: maxStreak >= appConfig.streakForSuccess,
+  };
 };
 
 export const getRecentStartStats = () => {
   const db = getDb();
   const cutoff = nowMs() - appConfig.statsRecentMinutes * 60 * 1000;
 
-  const participantsRow = db
-    .prepare(
-      "SELECT COUNT(*) AS count FROM records WHERE submit_time IS NOT NULL AND submit_time >= ?",
-    )
-    .get(cutoff) as { count: number };
+  const recentRows = db
+    .prepare("SELECT details FROM records WHERE submit_time IS NOT NULL AND submit_time >= ?")
+    .all(cutoff) as Array<{ details: string }>;
 
-  const successRow = db
-    .prepare(
-      "SELECT COUNT(*) AS count FROM records WHERE submit_time IS NOT NULL AND submit_time >= ? AND score = ?",
-    )
-    .get(cutoff, appConfig.questionCount) as { count: number };
+  let successCount = 0;
+  for (const row of recentRows) {
+    try {
+      const details = JSON.parse(row.details) as RecordDetails;
+      const summary = summarizeRecordDetails(details);
+      if (summary.success) {
+        successCount += 1;
+      }
+    } catch {
+      continue;
+    }
+  }
 
   return {
-    recentParticipants: participantsRow.count,
-    recentSuccesses: successRow.count,
+    recentParticipants: recentRows.length,
+    recentSuccesses: successCount,
   };
 };
 
@@ -114,7 +169,7 @@ const computeRecentQuestionStats = (qid: number) => {
         continue;
       }
 
-      if (question.answer_time < cutoff) {
+      if (question.answer_time < cutoff || question.answer === -1) {
         continue;
       }
 
@@ -234,10 +289,10 @@ export const createQuiz = (params: { uid: string; ip: string }) => {
     db.prepare("SELECT COUNT(*) AS count FROM questions").get() as { count: number }
   ).count;
 
-  if (availableCount < appConfig.questionCount) {
+  if (availableCount < appConfig.totalQuestions) {
     throw new QuizHttpError(
       500,
-      `题库不足，至少需要 ${appConfig.questionCount} 道题，当前仅有 ${availableCount} 道`,
+      `题库不足，至少需要 ${appConfig.totalQuestions} 道题，当前仅有 ${availableCount} 道`,
     );
   }
 
@@ -252,12 +307,9 @@ export const createQuiz = (params: { uid: string; ip: string }) => {
     questions: [],
   };
 
-  const questions: QuizQuestion[] = [];
-
   for (const question of questionRows) {
     const packed = buildQuestionForQuiz(question);
     details.questions.push(packed.detail);
-    questions.push(packed.clientQuestion);
   }
 
   const rid = randomUUID();
@@ -267,9 +319,8 @@ export const createQuiz = (params: { uid: string; ip: string }) => {
 
   return {
     rid,
-    targetCorrect: appConfig.questionCount,
-    totalQuestions: questions.length,
-    questions,
+    totalQuestions: targetCount,
+    streakForSuccess: appConfig.streakForSuccess,
   };
 };
 
@@ -279,6 +330,7 @@ export const getQuiz = (params: { uid: string; rid: string }) => {
 
   const record = getRecordByRidAndUid(rid, uid);
   const details = parseRecordDetails(record.details);
+  const summary = summarizeRecordDetails(details);
 
   const questions = details.questions.map((item) => {
     const questionRow = db
@@ -310,14 +362,19 @@ export const getQuiz = (params: { uid: string; rid: string }) => {
     (item) => item.answer === null,
   );
   const total = details.questions.length;
+  const shouldFinish =
+    record.submit_time !== null || summary.success || firstUnansweredIndex === -1;
+  const remainingQuestions = details.questions.filter((item) => item.answer === null).length;
 
   return {
     rid,
     questions,
-    questionIndex:
-      record.submit_time !== null || firstUnansweredIndex === -1
-        ? total
-        : firstUnansweredIndex,
+    questionIndex: shouldFinish ? total : firstUnansweredIndex,
+    remainingSkips: Math.max(appConfig.maxSkips - summary.skipsUsed, 0),
+    currentStreak: summary.currentStreak,
+    requiredStreak: appConfig.streakForSuccess,
+    remainingQuestions,
+    successAchieved: summary.success,
   };
 };
 
@@ -346,8 +403,45 @@ export const submitQuizAnswer = (params: {
     throw new QuizHttpError(409, "该问题已经提交过答案");
   }
 
-  if (answer < 0 || answer >= targetQuestion.options.length) {
+  if (answer < -1 || answer >= targetQuestion.options.length) {
     throw new QuizHttpError(400, "答案选项不合法");
+  }
+
+  const correctOptionIndex = targetQuestion.options.findIndex((item) => item === 0);
+  if (correctOptionIndex === -1) {
+    throw new QuizHttpError(500, "题目选项配置异常，缺少正确项");
+  }
+
+  const isSkip = answer === -1;
+  const currentTime = nowMs();
+
+  if (isSkip) {
+    const summaryBefore = summarizeRecordDetails(details);
+    if (summaryBefore.skipsUsed >= appConfig.maxSkips) {
+      throw new QuizHttpError(409, "本次测验的跳过次数已用尽");
+    }
+
+    targetQuestion.answer = -1;
+    targetQuestion.answer_time = currentTime;
+
+    db.prepare("UPDATE records SET details = ? WHERE rid = ?").run(
+      JSON.stringify(details),
+      rid,
+    );
+
+    const summary = summarizeRecordDetails(details);
+    return {
+      correct: false,
+      skipped: true,
+      correctOptionIndex,
+      appendix: "",
+      stats: null,
+      remainingSkips: Math.max(appConfig.maxSkips - summary.skipsUsed, 0),
+      currentStreak: summary.currentStreak,
+      requiredStreak: appConfig.streakForSuccess,
+      remainingQuestions: details.questions.filter((item) => item.answer === null).length,
+      successAchieved: summary.success,
+    };
   }
 
   const selectedOid = targetQuestion.optionOids[answer];
@@ -356,14 +450,8 @@ export const submitQuizAnswer = (params: {
   }
 
   const isCorrect = targetQuestion.options[answer] === 0;
-  const correctOptionIndex = targetQuestion.options.findIndex((item) => item === 0);
-
-  if (correctOptionIndex === -1) {
-    throw new QuizHttpError(500, "题目选项配置异常，缺少正确项");
-  }
-
   targetQuestion.answer = answer;
-  targetQuestion.answer_time = nowMs();
+  targetQuestion.answer_time = currentTime;
 
   const appendixRow = db
     .prepare("SELECT appendix FROM questions WHERE qid = ?")
@@ -407,8 +495,11 @@ export const submitQuizAnswer = (params: {
     totalAttempts === 0 ? 0 : recentStats.correctAttempts / totalAttempts;
   const beatPercent = isCorrect ? (1 - correctRate) * 100 : 0;
 
+  const summary = summarizeRecordDetails(details);
+
   return {
     correct: isCorrect,
+    skipped: false,
     correctOptionIndex,
     appendix: appendixRow.appendix,
     stats: shouldShowStats
@@ -418,6 +509,11 @@ export const submitQuizAnswer = (params: {
           beatPercent: Math.round(beatPercent * 10) / 10,
         }
       : null,
+    remainingSkips: Math.max(appConfig.maxSkips - summary.skipsUsed, 0),
+    currentStreak: summary.currentStreak,
+    requiredStreak: appConfig.streakForSuccess,
+    remainingQuestions: details.questions.filter((item) => item.answer === null).length,
+    successAchieved: summary.success,
   };
 };
 
@@ -428,6 +524,7 @@ export const completeQuiz = (params: { uid: string; rid: string }) => {
 
   const record = getRecordByRidAndUid(rid, uid);
   const details = parseRecordDetails(record.details);
+  const summary = summarizeRecordDetails(details);
 
   if (record.submit_time !== null) {
     const expireAt =
@@ -438,26 +535,22 @@ export const completeQuiz = (params: { uid: string; rid: string }) => {
     }
 
     return {
-      score: record.score ?? 0,
+      score: record.score ?? summary.score,
       totalQuestions: details.questions.length,
-      targetCorrect: appConfig.questionCount,
+      maxStreak: summary.maxStreak,
+      success: summary.success,
+      requiredStreak: appConfig.streakForSuccess,
     };
   }
 
-  const score = details.questions.reduce((total, question) => {
-    if (question.answer === null) {
-      return total;
-    }
-
-    return question.options[question.answer] === 0 ? total + 1 : total;
-  }, 0);
-
   db.prepare("UPDATE records SET submit_time = ?, score = ? WHERE rid = ?")
-    .run(currentTime, score, rid);
+    .run(currentTime, summary.score, rid);
 
   return {
-    score,
+    score: summary.score,
     totalQuestions: details.questions.length,
-    targetCorrect: appConfig.questionCount,
+    maxStreak: summary.maxStreak,
+    success: summary.success,
+    requiredStreak: appConfig.streakForSuccess,
   };
 };

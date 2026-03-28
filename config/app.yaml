@@ -1,7 +1,11 @@
 db_file: ./data/funquiz.sqlite
 question_file: ./data/questions.csv
-question_count: 3
-result_effective_minutes: 3  # 结果页面允许展示结果的有效期（分钟），超时访问结果页面会提示结果已过期
+
+rules:
+  total_questions: 10  # 每套测验包含的题目数量（题库不足时报错）
+  streak_for_success: 3  # 连对达到该数量即视为测验成功
+  max_skips: 2  # 每套测验允许的最大跳过次数，跳过题目不会中断连续正确计数
+  result_effective_minutes: 3  # 结果页面允许展示结果的有效期（分钟），超时访问结果页面会提示结果已过期
 
 stats:
   question_effective_count: 10  # 指定题目的回答记录数超过该值才计算它的正确率
@@ -12,11 +16,23 @@ custom:
   title: "趣味问答 | 天码智能社 2026 百团大战"  # 网页标题、开始页面的主标题
   ascii_brand: "SKYCODE"  # 以纯 ASCII 字符组成的装饰文字
   copyright: "© 天码智能社"  # 页面底部版权信息
-  quiz_success_message: "您可以凭此页面在工作人员处兑换奖品！"  # 所有题目回答正确时的结算消息
-  quiz_failure_message: "继续努力！您可以重新开始测验。"  # 有题目回答错误时的结算消息
+  quiz_success_message: "您可以凭此页面在工作人员处兑换奖品！"  # 达成连续答对成功条件时的结算消息
+  quiz_failure_message: "继续努力！您可以重新开始测验。"  # 未达成连续答对成功条件时的结算消息
+
+external:
+  # - name: "示例二维码名称"
+  #   - qr_code_url: /example_qr.png  # 相对于 public 目录的示例二维码图片路径
+  # - name: "示例链接名称"
+  #   - url: https://example.com  # 示例链接 URL
+  - name: "天码智能社兴趣交流群"
+    qr_code_url: /skycode_group_qr_2026.png
+  - name: "天码智能社报名表"
+    url: https://v.wjx.cn/vm/tHA6ydz.aspx
+  - name: "天码智能社 QQ 群"
+    url: https://qm.qq.com/q/Mstebjwzke
 
 rate_limit:
   ip_start_concurrency: 20
   ip_start_cooldown: 60
-  user_start_concurrency: 5
+  user_start_concurrency: 2
   user_start_cooldown: 60

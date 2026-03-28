@@ -9,6 +9,13 @@ type RawYamlConfig = {
   question_count?: unknown;
   result_effective_minutes?: unknown;
   stats_effective_count?: unknown;
+  external?: unknown;
+  rules?: {
+    total_questions?: unknown;
+    streak_for_success?: unknown;
+    max_skips?: unknown;
+    result_effective_minutes?: unknown;
+  };
   stats?: {
     question_effective_count?: unknown;
     recent_minutes?: unknown;
@@ -29,10 +36,18 @@ type RawYamlConfig = {
   };
 };
 
+type AppExternalResource = {
+  name: string;
+  qrCodeUrl: string | null;
+  url: string | null;
+};
+
 const defaultConfig = {
   db_file: "./data/funquiz.sqlite",
   question_file: "./data/questions.csv",
-  question_count: 3,
+  question_count: 10,
+  streak_for_success: 3,
+  max_skips: 2,
   result_effective_minutes: 3,
   stats: {
     question_effective_count: 10,
@@ -41,7 +56,7 @@ const defaultConfig = {
   rate_limit: {
     ip_start_concurrency: 10,
     ip_start_cooldown: 60,
-    user_start_concurrency: 5,
+    user_start_concurrency: 2,
     user_start_cooldown: 60,
   },
   custom: {
@@ -52,6 +67,7 @@ const defaultConfig = {
     quiz_success_message: " ",
     quiz_failure_message: " ",
   },
+  external: [] as AppExternalResource[],
 } as const;
 
 const toPositiveInt = (value: unknown, fallback: number) => {
@@ -70,6 +86,55 @@ const toStringOrFallback = (value: unknown, fallback: string) => {
 
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : fallback;
+};
+
+const toStringOrNull = (value: unknown) => {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+};
+
+const parseExternalResources = (value: unknown): AppExternalResource[] => {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  const resources: AppExternalResource[] = [];
+
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      continue;
+    }
+
+    const raw = item as {
+      name?: unknown;
+      qr_code_url?: unknown;
+      url?: unknown;
+    };
+
+    const name = toStringOrNull(raw.name);
+    if (!name) {
+      continue;
+    }
+
+    const qrCodeUrl = toStringOrNull(raw.qr_code_url);
+    const url = toStringOrNull(raw.url);
+
+    if (!qrCodeUrl && !url) {
+      continue;
+    }
+
+    resources.push({
+      name,
+      qrCodeUrl,
+      url,
+    });
+  }
+
+  return resources;
 };
 
 const readYamlConfig = (): RawYamlConfig => {
@@ -93,6 +158,7 @@ const readYamlConfig = (): RawYamlConfig => {
 };
 
 const yamlConfig = readYamlConfig();
+const yamlRules = yamlConfig.rules ?? {};
 const yamlStats = yamlConfig.stats ?? {};
 const yamlRateLimit = yamlConfig.rate_limit ?? {};
 const yamlCustom = yamlConfig.custom ?? {};
@@ -100,9 +166,17 @@ const yamlCustom = yamlConfig.custom ?? {};
 export const appConfig = {
   dbFile: toStringOrFallback(yamlConfig.db_file, defaultConfig.db_file),
   questionFile: toStringOrFallback(yamlConfig.question_file, defaultConfig.question_file),
-  questionCount: toPositiveInt(yamlConfig.question_count, defaultConfig.question_count),
+  totalQuestions: toPositiveInt(
+    yamlRules.total_questions ?? yamlConfig.question_count,
+    defaultConfig.question_count,
+  ),
+  streakForSuccess: toPositiveInt(
+    yamlRules.streak_for_success,
+    defaultConfig.streak_for_success,
+  ),
+  maxSkips: toPositiveInt(yamlRules.max_skips, defaultConfig.max_skips),
   resultEffectiveMinutes: toPositiveInt(
-    yamlConfig.result_effective_minutes,
+    yamlRules.result_effective_minutes ?? yamlConfig.result_effective_minutes,
     defaultConfig.result_effective_minutes,
   ),
   statsQuestionEffectiveCount: toPositiveInt(
@@ -143,4 +217,5 @@ export const appConfig = {
       defaultConfig.custom.quiz_failure_message,
     ),
   },
+  externalResources: parseExternalResources(yamlConfig.external),
 } as const;

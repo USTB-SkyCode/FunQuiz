@@ -79,6 +79,16 @@ const readArgValue = (name: string) => {
 
 const hasArg = (name: string) => process.argv.slice(2).includes(name);
 
+const normalizeRow = (row: string[]) => {
+  const normalized = row.map((item) => item.trim());
+
+  while (normalized.length > 0 && normalized[normalized.length - 1] === "") {
+    normalized.pop();
+  }
+
+  return normalized;
+};
+
 const parseRow = (row: string[], rowIndex: number): ParsedQuestion => {
   if (row.length < 5) {
     throw new Error(`第 ${rowIndex + 1} 行列数不足，至少需要 5 列`);
@@ -95,14 +105,13 @@ const parseRow = (row: string[], rowIndex: number): ParsedQuestion => {
     );
   }
 
-  const text = row[0]?.trim() ?? "";
-  const attachment = metadataCount >= 1 ? row[1]?.trim() ?? "" : "";
-  const appendix = metadataCount >= 2 ? row[2]?.trim() ?? "" : "";
+  const text = row[0] ?? "";
+  const attachment = metadataCount >= 1 ? (row[1] ?? "") : "";
+  const appendix = metadataCount >= 2 ? (row[2] ?? "") : "";
 
   const optionStart = 1 + metadataCount;
   const optionTexts = row
     .slice(optionStart)
-    .map((item) => item.trim())
     .filter((item) => item.length > 0);
 
   if (optionTexts.length < 4) {
@@ -153,7 +162,11 @@ const main = () => {
     relax_column_count: true,
   }) as string[][];
 
-  const parsedQuestions = rows.map((row, index) => parseRow(row, index));
+  const normalizedRows = rows
+    .map((row) => normalizeRow(row))
+    .filter((row) => row.some((item) => item.length > 0));
+
+  const parsedQuestions = normalizedRows.map((row, index) => parseRow(row, index));
 
   db.exec("BEGIN IMMEDIATE");
   try {

@@ -18,6 +18,7 @@ export default function CompletePage() {
       <CompleteClient
         successMessage={appConfig.custom.quizSuccessMessage}
         failureMessage={appConfig.custom.quizFailureMessage}
+        externalResources={appConfig.externalResources}
       />
     </Suspense>
   );
