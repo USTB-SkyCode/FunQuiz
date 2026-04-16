@@ -13,7 +13,7 @@ stats:
 
 custom:
   icon_url: /icon.png  # 相对于 public 目录的图标文件路径
-  title: "趣味问答 | 天码智能社 2026 百团大战"  # 网页标题、开始页面的主标题
+  title: "趣味问答 | 天码智能社"  # 网页标题、开始页面的主标题
   ascii_brand: "SKYCODE"  # 以纯 ASCII 字符组成的装饰文字
   copyright: "© 天码智能社"  # 页面底部版权信息
   quiz_success_message: "您可以凭此页面在工作人员处兑换奖品！"  # 达成连续答对成功条件时的结算消息
@@ -24,10 +24,6 @@ external:
   #   - qr_code_url: /example_qr.png  # 相对于 public 目录的示例二维码图片路径
   # - name: "示例链接名称"
   #   - url: https://example.com  # 示例链接 URL
-  - name: "天码智能社兴趣交流群"
-    qr_code_url: /skycode_group_qr_2026.png
-  - name: "天码智能社报名表"
-    url: https://v.wjx.cn/vm/tHA6ydz.aspx
   - name: "天码智能社 QQ 群"
     url: https://qm.qq.com/q/Mstebjwzke
 
